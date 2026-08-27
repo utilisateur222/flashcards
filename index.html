@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Flashcards Pro</title>
+    <script>
+        window.MathJax = {
+            tex: { inlineMath: [['$', '$']] },
+            startup: { pageReady: () => { return MathJax.startup.defaultPageReady(); } }
+        };
+    </script>
+    <script id="MathJax-script" async src="https://jsdelivr.net"></script>
+    <style>
+        :root {
+            --bg: #f2f2f7; --card: #ffffff; --text: #1c1c1e; --primary: #007aff; --border: #c7c7cc; --accent: #5856d6;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root { --bg: #1c1c1e; --card: #2c2c2e; --text: #ffffff; --border: #48484a; }
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: var(--bg); color: var(--text); margin: 0; padding: 15px;
+            display: flex; flex-direction: column; align-items: center; -webkit-user-select: none;
+        }
+        h1 { font-size: 22px; margin: 10px 0; }
+        .container { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 12px; }
+        .block { background: var(--card); padding: 15px; border-radius: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); border: 1px solid var(--border); }
+        label { font-size: 12px; font-weight: bold; text-transform: uppercase; color: #8e8e93; display: block; margin-bottom: 5px; }
+        select, textarea, input {
+            width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 8px; 
+            background: var(--bg); color: var(--text); box-sizing: border-box; font-size: 15px; margin-bottom: 10px;
+        }
+        .btn {
+            background: var(--primary); color: white; border: none; padding: 12px; 
+            border-radius: 8px; font-size: 15px; font-weight: 600; width: 100%; cursor: pointer;
+        }
+        .btn-sec { background: #e5e5ea; color: #1c1c1e; margin-top: 5px; }
+        @media (prefers-color-scheme: dark) { .btn-sec { background: #3a3a3c; color: white; } }
+        
+        /* Flashcard */
+        .card-box { perspective: 1000px; width: 100%; height: 200px; }
+        .card { width: 100%; height: 100%; position: relative; transform-style: preserve-3d; transition: transform 0.3s; cursor: pointer; }
+        .card.flipped { transform: rotateY(180deg); }
+        .face {
+            position: absolute; width: 100%; height: 100%; backface-visibility: hidden; border-radius: 14px;
+            display: flex; justify-content: center; align-items: center; padding: 15px; box-sizing: border-box;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1); font-size: 20px; text-align: center; border: 1px solid var(--border);
+        }
+        .recto { background: var(--card); }
+        .verso { background: var(--accent); color: white; transform: rotateY(180deg); border: none; }
+        
+        /* Liste d'édition */
+        .edit-list { max-height: 200px; overflow-y: auto; margin-top: 10px; padding-right: 5px; }
+        .edit-item { 
+            display: flex; justify-content: space-between; align-items: center; 
+            padding: 8px; border-bottom: 1px solid var(--border); font-size: 14px;
+        }
+        .edit-actions button { margin-left: 5px; padding: 4px 8px; font-size: 12px; border-radius: 4px; border: none; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+    <h1>🧠 Flashcards Pro</h1>
+    
+    <div class="container">
+        
+        <!-- Sélection du Dossier Actuel -->
+        <div class="block">
+            <label>📁 Choisir un dossier pour réviser</label>
+            <select id="folderSelect" onchange="changeFolder()"></select>
+            <div style="display: flex; gap: 5px;">
+                <input type="text" id="newFolderInput" placeholder="Nouveau dossier...">
+                <button class="btn" style="width: auto; padding: 0 15px;" onclick="createFolder()">+</button>
+            </div>
+        </div>
+
+        <!-- Zone d'affichage du jeu -->
+        <div class="card-box" id="gameZone">
+            <div class="card" id="flashcard" onclick="this.classList.toggle('flipped')">
+                <div class="face recto" id="rectoText">Ajoutez des cartes !</div>
+                <div class="face verso" id="versoText">Verso</div>
+            </div>
+        </div>
+        <button class="btn" id="nextBtn" onclick="nextCard()">Carte au hasard 🎲</button>
+
+        <!-- Ajouter / Modifier une carte -->
+        <div class="block">
+            <label id="formTitle">📝 Créer une carte</label>
+            <textarea id="rectoInput" placeholder="Recto (Ex: $C_m$)"></textarea>
+            <textarea id="versoInput" placeholder="Verso (Ex: $C_m = \frac{m}{V}$)"></textarea>
+            <button class="btn" id="saveCardBtn" onclick="saveCard()">Ajouter au dossier</button>
+            <button class="btn btn-sec" id="cancelEditBtn" style="display:none;" onclick="cancelEdit()">Annuler la modification</button>
+        </div>
+
+        <!-- Gestionnaire des cartes du dossier -->
+        <div class="block">
+            <label>⚙️ Contenu du dossier actuel</label>
+            <div class="edit-list" id="editList"></div>
+        </div>
+
+        <!-- Sauvegarde -->
+        <div class="block" style="display: flex; gap: 10px;">
+            <button class="btn btn-sec" onclick="exportCards()">📤 Exporter</button>
+            <button class="btn btn-sec" onclick="document.getElementById('importFile').click()">📥 Importer</button>
+            <input type="file" id="importFile" style="display:none;" onchange="importCards(event)">
+        </div>
+
+    </div>
+
+    <script>
+        let data = JSON.parse(localStorage.getItem('flashcardAppData')) || {
+            folders: ["Général"],
+            cards: [] // { id, folder, recto, verso }
+        };
+        let currentFolder = data.folders[0];
+        let currentDeck = [];
+        let currentIndex = -1;
+        let editingCardId = null;
+
+        function init() {
+            updateFolderSelect();
+            loadFolderContent();
+        }
+
+        function updateFolderSelect() {
+            const select = document.getElementById('folderSelect');
+            select.innerHTML = data.folders.map(f => `<option value="${f}" ${f===currentFolder?'selected':''}>${f}</option>`).join('');
+        }
+
+        function changeFolder() {
+            currentFolder = document.getElementById('folderSelect').value;
+            cancelEdit();
+            loadFolderContent();
+        }
+
+        function createFolder() {
+            const name = document.getElementById('newFolderInput').value.trim();
+            if (!name || data.folders.includes(name)) return;
+            data.folders.push(name);
+            currentFolder = name;
+            document.getElementById('newFolderInput').value = '';
+            saveData();
+            updateFolderSelect();
+            loadFolderContent();
+        }
+
+        function loadFolderContent() {
+            currentDeck = data.cards.filter(c => c.folder === currentFolder);
+            renderEditList();
+            currentIndex = -1;
+            nextCard();
+        }
+
+        function renderEditList() {
+            const list = document.getElementById('editList');
+            if (currentDeck.length === 0) { list.innerHTML = '<i>Aucune carte</i>'; return; }
+            list.innerHTML = currentDeck.map(c => `
+                <div class="edit-item">
+                    <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:200px;">${c.recto.replace(/\$/g, '')}</span>
+                    <div class="edit-actions">
+                        <button style="background:#ff9500; color:white;" onclick="startEdit('${c.id}')">Modifier</button>
+                        <button style="background:#ff3b30; color:white;" onclick="deleteCard('${c.id}')">X</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function nextCard() {
+            document.getElementById('flashcard').classList.remove('flipped');
+            if (currentDeck.length === 0) {
+                document.getElementById('rectoText').innerHTML = "Dossier vide";
+                document.getElementById('versoText').innerHTML = "Ajoutez des cartes ci-dessous";
+                return;
+            }
+            setTimeout(() => {
+                let nextIdx = Math.floor(Math.random() * currentDeck.length);
+                if (currentDeck.length > 1 && nextIdx === currentIndex) nextIdx = (nextIdx + 1) % currentDeck.length;
+                currentIndex = nextIdx;
+                document.getElementById('rectoText').innerHTML = currentDeck[currentIndex].recto;
+                document.getElementById('versoText').innerHTML = currentDeck[currentIndex].verso;
+                MathJax.typesetPromise();
+            }, 150);
+        }
+
+        function saveCard() {
+            const recto = document.getElementById('rectoInput').value.trim();
+            const verso = document.getElementById('versoInput').value.trim();
+            if (!recto || !verso) return;
+
+            if (editingCardId) {
+                const card = data.cards.find(c => c.id === editingCardId);
+                card.recto = recto; card.verso = verso;
+                cancelEdit();
+            } else {
+                data.cards.push({ id: Date.now().toString(), folder: currentFolder, recto, verso });
+            }
+            
+            document.getElementById('rectoInput').value = '';
+            document.getElementById('versoInput').value = '';
+            saveData();
+            loadFolderContent();
+        }
+
+        function startEdit(id) {
+            const card = data.cards.find(c => c.id === id);
+            editingCardId = id;
+            document.getElementById('rectoInput').value = card.recto;
+            document.getElementById('versoInput').value = card.verso;
